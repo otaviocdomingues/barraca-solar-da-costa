@@ -1,394 +1,375 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useApp } from '../../context/AppContext';
-import { getPedidos, cancelarPedidoCliente, contestarPedido, fecharConta, connectSSE } from '../../api/api';
+import { getPedidos, atualizarStatus, resolverContestacao, connectSSE } from '../../api/api';
 
 function formatPreco(valor) {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
 }
 
-const STATUS_CONFIG = {
-  recebido: { label: 'Recebido', color: 'bg-amber-100 text-amber-800 border border-amber-300', icon: '📥', step: 1 },
-  'em preparo': { label: 'Em Preparo', color: 'bg-blue-100 text-blue-800 border border-blue-300', icon: '👨‍🍳', step: 2 },
-  pronto: { label: 'Pronto p/ Entrega', color: 'bg-emerald-100 text-emerald-800 border border-emerald-300', icon: '📦', step: 3 },
-  entregue: { label: 'Entregue', color: 'bg-green-100 text-green-800 border border-green-300', icon: '🏖️', step: 4 },
-  cancelado: { label: 'Cancelado', color: 'bg-red-100 text-red-800 border border-red-300', icon: '❌', step: 0 },
-};
+const ABAS = [
+  { key: 'recebido', label: 'Novos', filterFn: (p) => p.status === 'recebido' },
+  { key: 'em preparo', label: 'Em preparação', filterFn: (p) => p.status === 'em preparo' },
+  { key: 'pronto', label: 'Prontos', filterFn: (p) => p.status === 'pronto' },
+  { key: 'entregue', label: 'Finalizados', filterFn: (p) => p.status === 'entregue' && !p.pago },
+  { key: 'pago', label: 'Pagos', filterFn: (p) => p.pago === true },
+  { key: 'cancelado', label: 'Cancelados', filterFn: (p) => p.status === 'cancelado' },
+];
 
-// Barra de progresso visual das 4 etapas
-function StepperProgresso({ status }) {
-  if (status === 'cancelado') {
-    return (
-      <div className="bg-red-50 border border-red-200 text-red-700 text-xs px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 my-3">
-        <span>❌</span>
-        <span>Este pedido foi cancelado.</span>
-      </div>
-    );
+function parseDataUniversal(dataStr) {
+  if (!dataStr) return new Date();
+  if (typeof dataStr === 'string') {
+    const s = dataStr.trim().replace(' ', 'T');
+    // Se não tiver indicador de timezone (Z ou +/-HH:MM), trata como UTC (padrão de servidores como Render/Linux)
+    if (!s.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(s)) {
+      const utcDate = new Date(s + 'Z');
+      if (!isNaN(utcDate.getTime())) return utcDate;
+    }
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return d;
   }
-
-  const etapas = [
-    { id: 'recebido', label: 'Recebido' },
-    { id: 'em preparo', label: 'Cozinha' },
-    { id: 'pronto', label: 'Pronto' },
-    { id: 'entregue', label: 'Entregue' }
-  ];
-
-  const currentStep = STATUS_CONFIG[status]?.step || 1;
-
-  return (
-    <div className="my-3 py-1">
-      <div className="grid grid-cols-4 gap-1.5">
-        {etapas.map((etapa, idx) => {
-          const stepNum = idx + 1;
-          const isDone = currentStep >= stepNum;
-          const isCurrent = currentStep === stepNum;
-
-          return (
-            <div key={etapa.id} className="text-center">
-              <div
-                className={`h-2 rounded-full transition-all duration-300 mb-1.5 ${
-                  isDone ? 'bg-primary' : 'bg-gray-200'
-                } ${isCurrent ? 'ring-2 ring-primary/40 ring-offset-1' : ''}`}
-              />
-              <span
-                className={`text-[10px] block font-bold leading-tight ${
-                  isCurrent ? 'text-primary' : isDone ? 'text-gray-700' : 'text-gray-400'
-                }`}
-              >
-                {etapa.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  return new Date();
 }
 
-// Timer regressivo / tempo de espera
-function TempoEspera({ criadoEm, tempoEstimado, status }) {
-  const [elapsed, setElapsed] = useState(0);
+function CronometroChegada({ criadoEm, status }) {
+  const [tempo, setTempo] = useState('00:00');
 
   useEffect(() => {
-    if (status === 'entregue' || status === 'cancelado') return;
-    const created = new Date(criadoEm.replace(' ', 'T'));
-    const interval = setInterval(() => {
+    if (!criadoEm) return;
+    const start = parseDataUniversal(criadoEm);
+
+    const updateTempo = () => {
       const now = new Date();
-      setElapsed(Math.floor((now - created) / 1000));
-    }, 1000);
-    return () => clearInterval(interval);
+      let diff = Math.floor((now.getTime() - start.getTime()) / 1000);
+      
+      // Se a diferença for negativa (por desvio de relógio), ajusta para zero
+      if (diff < 0) diff = 0;
+
+      const min = Math.floor(diff / 60).toString().padStart(2, '0');
+      const sec = (diff % 60).toString().padStart(2, '0');
+      setTempo(`${min}:${sec}`);
+    };
+
+    updateTempo();
+    if (status === 'recebido' || status === 'em preparo' || status === 'pronto') {
+      const interval = setInterval(updateTempo, 1000);
+      return () => clearInterval(interval);
+    }
   }, [criadoEm, status]);
 
-  if (status === 'entregue' || status === 'cancelado') return null;
-
-  const totalSec = tempoEstimado * 60;
-  const percent = Math.min((elapsed / totalSec) * 100, 100);
-  const minRestantes = Math.max(0, Math.ceil((totalSec - elapsed) / 60));
-
   return (
-    <div className="mt-2.5 pt-2 border-t border-gray-100">
-      <div className="flex justify-between text-xs text-gray-500 mb-1">
-        <span>Previsão de entrega</span>
-        <span className="font-semibold text-primary">
-          {minRestantes > 0 ? `~${minRestantes} min restantes` : 'Chegando a qualquer momento!'}
-        </span>
-      </div>
-      <div className="w-full bg-gray-200 rounded-full h-1.5">
-        <div
-          className={`h-1.5 rounded-full transition-all duration-1000 ${percent >= 100 ? 'bg-emerald-500' : 'bg-primary'}`}
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-    </div>
+    <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-1 rounded-full text-xs font-mono font-bold">
+      ⏱️ {tempo}
+    </span>
   );
 }
 
-export default function AcompanhamentoPage() {
+export default function PainelKanbanPage() {
   const navigate = useNavigate();
-  const { posto } = useApp();
   const [pedidos, setPedidos] = useState([]);
+  const [abaAtiva, setAbaAtiva] = useState('recebido');
   const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(null);
+  const [filtroPostoNum, setFiltroPostoNum] = useState('');
+  const [filtroPedido, setFiltroPedido] = useState('');
 
-  // Modais
-  const [showConta, setShowConta] = useState(false);
-  const [itensSelecionadosParaPagar, setItensSelecionadosParaPagar] = useState({});
-  const [metodoPagamento, setMetodoPagamento] = useState('credito');
-  const [processandoConta, setProcessandoConta] = useState(false);
-  const [contaSucesso, setContaSucesso] = useState(null);
+  // Modal para tratar contestação permitindo alterar a quantidade de itens (Item 2)
+  const [modalContestacao, setModalContestacao] = useState(null);
+  const [quantidadesEditadas, setQuantidadesEditadas] = useState({});
+  const [resolvendoContestacao, setResolvendoContestacao] = useState(false);
 
-  const [showContestar, setShowContestar] = useState(null);
-  const [motivoContestacao, setMotivoContestacao] = useState('');
-  const [contestando, setContestando] = useState(false);
-  const [cancelando, setCancelando] = useState(null);
-  const [msgSucesso, setMsgSucesso] = useState(null);
-
-  // Carrega pedidos ativos da ocupação
   const carregarPedidos = useCallback(async () => {
-    if (!posto) {
-      setLoading(false);
-      return;
-    }
     try {
-      const data = await getPedidos({ id_posto: posto.id_posto, ativos_posto: 'true' });
+      const data = await getPedidos();
       setPedidos(data);
     } catch {
     } finally {
       setLoading(false);
     }
-  }, [posto]);
+  }, []);
 
   useEffect(() => {
     carregarPedidos();
   }, [carregarPedidos]);
 
-  // Atualização em tempo real via Server-Sent Events (SSE)
   useEffect(() => {
-    const es = connectSSE(() => {
-      carregarPedidos();
-    });
+    const es = connectSSE(() => carregarPedidos());
     return () => es.close();
   }, [carregarPedidos]);
 
-  // Polling a cada 5 segundos como garantia de atualização instantânea
-  useEffect(() => {
-    const interval = setInterval(carregarPedidos, 5000);
-    return () => clearInterval(interval);
-  }, [carregarPedidos]);
+  const handleAtualizarStatus = async (numeroPedido, novoStatus) => {
+    setUpdating(numeroPedido);
+    try {
+      await atualizarStatus(numeroPedido, novoStatus);
+      carregarPedidos();
+    } catch (err) {
+      alert(err.data?.mensagem || 'Erro ao atualizar status.');
+    } finally {
+      setUpdating(null);
+    }
+  };
 
-  const abrirModalConta = () => {
-    const todosItens = {};
-    pedidos.forEach(p => {
-      if (p.status === 'entregue' && !p.pago) {
-        p.itens.forEach(it => {
-          todosItens[it.id] = true;
-        });
-      }
+  const abrirTratamentoContestacao = (pedido) => {
+    const qtds = {};
+    pedido.itens.forEach(it => {
+      qtds[it.id] = it.quantidade;
     });
-    setItensSelecionadosParaPagar(todosItens);
-    setShowConta(true);
+    setQuantidadesEditadas(qtds);
+    setModalContestacao(pedido);
   };
 
-  const toggleItemPagar = (id) => {
-    setItensSelecionadosParaPagar(prev => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
+  const alterarQtdItemContestado = (idItem, delta) => {
+    setQuantidadesEditadas(prev => {
+      const atual = prev[idItem] || 0;
+      const novo = Math.max(0, atual + delta);
+      return { ...prev, [idItem]: novo };
+    });
   };
 
-  const itensElegiveis = [];
-  pedidos.forEach(p => {
-    if (p.status === 'entregue' && !p.pago) {
-      p.itens.forEach(it => {
-        itensElegiveis.push({ ...it, numero_pedido: p.numero_pedido });
-      });
-    }
-  });
-
-  const itensMarcados = itensElegiveis.filter(it => itensSelecionadosParaPagar[it.id]);
-  const subtotalMarcados = itensMarcados.reduce((sum, it) => sum + (it.subtotal || it.quantidade * it.preco_unitario), 0);
-  const taxaServico = Math.round(subtotalMarcados * 0.10 * 100) / 100;
-  const totalComTaxa = Math.round((subtotalMarcados + taxaServico) * 100) / 100;
-
-  const handlePagarContaCliente = async () => {
-    if (itensMarcados.length === 0) {
-      alert('Selecione ao menos um item para pagar.');
-      return;
-    }
-    setProcessandoConta(true);
+  const salvarAlteracoesContestacao = async () => {
+    setResolvendoContestacao(true);
     try {
-      const res = await fecharConta({
-        id_posto: posto.id_posto,
-        taxa_servico: 10,
-        metodo_pagamento: metodoPagamento,
-        itens_ids: itensMarcados.map(it => it.id)
-      });
-      setContaSucesso(res);
+      const itensAlterados = modalContestacao.itens.map(it => ({
+        id: it.id,
+        quantidade: quantidadesEditadas[it.id] !== undefined ? quantidadesEditadas[it.id] : it.quantidade
+      }));
+
+      await resolverContestacao(modalContestacao.numero_pedido, { itens_alterados: itensAlterados });
+      setModalContestacao(null);
       carregarPedidos();
     } catch (err) {
-      alert(err.data?.mensagem || 'Erro ao processar conta.');
+      alert('Erro ao salvar alterações da contestação.');
     } finally {
-      setProcessandoConta(false);
+      setResolvendoContestacao(false);
     }
   };
 
-  const handleCancelar = async (numeroPedido) => {
-    if (!window.confirm('Tem certeza que deseja cancelar este pedido?')) return;
-    setCancelando(numeroPedido);
+  const handleDescartarContestacao = async () => {
+    setResolvendoContestacao(true);
     try {
-      await cancelarPedidoCliente(numeroPedido);
-      setMsgSucesso('Pedido cancelado com sucesso!');
-      setTimeout(() => setMsgSucesso(null), 3000);
+      await resolverContestacao(modalContestacao.numero_pedido, { descartar: true });
+      setModalContestacao(null);
       carregarPedidos();
     } catch (err) {
-      alert(err.data?.mensagem || 'Não foi possível cancelar o pedido.');
+      alert('Erro ao descartar contestação.');
     } finally {
-      setCancelando(null);
+      setResolvendoContestacao(false);
     }
   };
 
-  const handleContestar = async () => {
-    if (!motivoContestacao.trim()) return;
-    setContestando(true);
-    try {
-      await contestarPedido(showContestar, motivoContestacao);
-      setMsgSucesso('Contestação enviada para a gerência da barraca!');
-      setTimeout(() => setMsgSucesso(null), 4000);
-      setShowContestar(null);
-      setMotivoContestacao('');
-      carregarPedidos();
-    } catch (err) {
-      alert(err.data?.mensagem || 'Erro ao contestar.');
-    } finally {
-      setContestando(false);
-    }
-  };
-
-  const podeCancelar = (pedido) => {
-    if (pedido.status !== 'recebido') return false;
-    const created = new Date(pedido.criado_em.replace(' ', 'T'));
-    const now = new Date();
-    return (now - created) < 5 * 60 * 1000;
-  };
-
-  if (!posto) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center">
-        <div className="card py-10">
-          <span className="text-4xl block mb-3">🏖️</span>
-          <h2 className="text-lg font-bold text-gray-900 mb-1">Identifique sua Posição</h2>
-          <p className="text-sm text-gray-500 mb-6 max-w-xs mx-auto">
-            Para acompanhar seus pedidos em tempo real, identifique sua cadeira ou guarda-sol.
-          </p>
-          <button onClick={() => navigate('/')} className="btn-primary w-full max-w-xs mx-auto">
-            Identificar-se agora
-          </button>
-        </div>
-      </div>
+  let pedidosFiltrados = pedidos;
+  if (filtroPostoNum.trim()) {
+    pedidosFiltrados = pedidosFiltrados.filter(
+      (p) => String(p.id_posto).includes(filtroPostoNum) || p.localizacao.toLowerCase().includes(filtroPostoNum.toLowerCase())
+    );
+  }
+  if (filtroPedido.trim()) {
+    pedidosFiltrados = pedidosFiltrados.filter(
+      (p) => String(p.numero_pedido).includes(filtroPedido)
     );
   }
 
+  const abaConfig = ABAS.find(a => a.key === abaAtiva);
+  const pedidosNaAba = pedidosFiltrados.filter(abaConfig.filterFn);
+
+  const renderBotaoAcao = (pedido) => {
+    const isUpdating = updating === pedido.numero_pedido;
+    switch (pedido.status) {
+      case 'recebido':
+        return (
+          <button
+            onClick={() => handleAtualizarStatus(pedido.numero_pedido, 'em preparo')}
+            disabled={isUpdating}
+            className="btn-primary text-sm flex-1 min-h-[44px]"
+          >
+            {isUpdating ? '...' : '👨‍🍳 Iniciar Preparo'}
+          </button>
+        );
+      case 'em preparo':
+        return (
+          <button
+            onClick={() => handleAtualizarStatus(pedido.numero_pedido, 'pronto')}
+            disabled={isUpdating}
+            className="bg-blue-600 text-white font-semibold rounded-xl px-4 py-2 min-h-[44px] text-sm hover:bg-blue-700 active:scale-[0.98] transition-all flex-1"
+          >
+            {isUpdating ? '...' : '📦 Enviar Pedido'}
+          </button>
+        );
+      case 'pronto':
+        return (
+          <button
+            onClick={() => handleAtualizarStatus(pedido.numero_pedido, 'entregue')}
+            disabled={isUpdating}
+            className="bg-teal-600 text-white font-semibold rounded-xl px-4 py-2 min-h-[44px] text-sm hover:bg-teal-700 active:scale-[0.98] transition-all flex-1"
+          >
+            {isUpdating ? '...' : '✅ Marcar Entregue'}
+          </button>
+        );
+      case 'entregue':
+        if (!pedido.pago) {
+          return (
+            <button
+              onClick={() => navigate(`/barraca/fechamento/${pedido.id_posto}`)}
+              className="btn-secondary text-sm flex-1 min-h-[44px]"
+            >
+              💰 Fazer a Conta
+            </button>
+          );
+        }
+        return <span className="badge bg-green-100 text-green-800">✓ Pago</span>;
+      case 'cancelado':
+        return <span className="badge bg-red-100 text-red-800">✗ Cancelado</span>;
+      default:
+        return null;
+    }
+  };
+
+  const getLeftBorderColor = (status, pago) => {
+    if (pago) return 'border-l-green-500';
+    switch (status) {
+      case 'recebido': return 'border-l-amber-500';
+      case 'em preparo': return 'border-l-blue-500';
+      case 'pronto': return 'border-l-green-500';
+      case 'entregue': return 'border-l-gray-400';
+      case 'cancelado': return 'border-l-red-400';
+      default: return 'border-l-gray-300';
+    }
+  };
+
   if (loading) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 flex flex-col items-center">
+      <div className="max-w-4xl mx-auto px-4 py-16 flex flex-col items-center">
         <div className="spinner mb-3"></div>
-        <p className="text-sm text-gray-500">Atualizando pedidos em tempo real...</p>
+        <p className="text-sm text-gray-500">Carregando pedidos...</p>
       </div>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-6 pb-40">
+    <div className="max-w-4xl mx-auto px-4 py-4 pb-24">
       <div className="flex items-center justify-between mb-4">
-        <div>
-          <h2 className="text-xl font-bold text-gray-900">Acompanhar Pedidos</h2>
-          <p className="text-xs text-gray-500">
-            {posto.tipo === 'cadeira' ? 'Cadeira' : 'Guarda-sol'} {posto.numero}
-          </p>
-        </div>
+        <h2 className="text-xl font-bold text-gray-900">Painel de Pedidos</h2>
         <button
-          onClick={carregarPedidos}
-          className="text-xs text-primary font-bold hover:underline flex items-center gap-1 bg-secondary-bg px-2.5 py-1.5 rounded-lg border border-primary/20"
+          onClick={() => navigate('/barraca/mapa')}
+          className="text-sm font-semibold text-primary hover:underline"
         >
-          🔄 Atualizar
+          🗺️ Mapa
         </button>
       </div>
 
-      {msgSucesso && (
-        <div className="bg-green-100 border border-green-300 text-green-800 rounded-xl px-4 py-3 mb-4 text-sm font-medium">
-          ✅ {msgSucesso}
-        </div>
-      )}
+      {/* Filtros */}
+      <div className="flex gap-2 mb-4">
+        <input
+          type="text"
+          placeholder="🔍 Nº Posto"
+          value={filtroPostoNum}
+          onChange={(e) => setFiltroPostoNum(e.target.value)}
+          className="input-field text-sm !min-h-[40px] !py-2 flex-1"
+        />
+        <input
+          type="text"
+          placeholder="🔍 Nº Pedido"
+          value={filtroPedido}
+          onChange={(e) => setFiltroPedido(e.target.value)}
+          className="input-field text-sm !min-h-[40px] !py-2 flex-1"
+        />
+      </div>
 
-      {pedidos.length === 0 ? (
+      {/* Abas */}
+      <div className="flex overflow-x-auto scrollbar-hide mb-4 -mx-4 px-4 gap-1">
+        {ABAS.map((aba) => {
+          const count = pedidosFiltrados.filter(aba.filterFn).length;
+          return (
+            <button
+              key={aba.key}
+              onClick={() => setAbaAtiva(aba.key)}
+              className={`whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                abaAtiva === aba.key
+                  ? 'bg-primary text-white'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              {aba.label}
+              <span className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full text-[10px] font-bold ${
+                abaAtiva === aba.key ? 'bg-white/30 text-white' : 'bg-gray-300 text-gray-700'
+              }`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Lista de Pedidos */}
+      {pedidosNaAba.length === 0 ? (
         <div className="card text-center py-12">
           <p className="text-4xl mb-3">📋</p>
-          <p className="text-gray-500 font-medium">Nenhum pedido em aberto no momento.</p>
-          <p className="text-xs text-gray-400 mt-1 mb-4">Seus novos pedidos aparecerão aqui com status em tempo real.</p>
-          <button onClick={() => navigate('/cardapio')} className="btn-primary">
-            Ir para o Cardápio
-          </button>
+          <p className="text-gray-500">Nenhum pedido nesta aba.</p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {pedidos.map((pedido) => {
-            const cfg = STATUS_CONFIG[pedido.status] || STATUS_CONFIG.recebido;
+        <div className="space-y-3">
+          {pedidosNaAba.map((pedido) => {
             const isInactive = pedido.status === 'entregue' || pedido.status === 'cancelado';
-
             return (
               <div
                 key={pedido.numero_pedido}
-                className={`card transition-all shadow-sm ${
-                  isInactive && !pedido.pago ? 'opacity-95' : ''
-                } ${pedido.pago ? 'border-green-400 bg-green-50/40' : ''}`}
+                className={`card border-l-4 ${getLeftBorderColor(pedido.status, pedido.pago)} ${
+                  isInactive && !pedido.pago ? 'bg-gray-50 opacity-80' : ''
+                } ${pedido.pago ? 'bg-green-50/50' : ''}`}
               >
-                {/* Header do Card com Status */}
-                <div className="flex items-center justify-between mb-1.5">
+                {/* Header do Card */}
+                <div className="flex items-center justify-between mb-2">
                   <div>
-                    <h3 className="font-bold text-gray-900 text-lg">
+                    <h3 className={`font-bold text-base ${isInactive ? 'text-gray-500' : 'text-gray-900'}`}>
                       Pedido #{pedido.numero_pedido}
                     </h3>
                     <p className="text-xs text-gray-500">
-                      {pedido.horario} • {pedido.cliente}
+                      {pedido.localizacao} • {pedido.cliente} • Entrada: {pedido.horario}
                     </p>
                   </div>
-                  <span className={`badge ${cfg.color} text-xs font-bold py-1 px-2.5 flex items-center gap-1`}>
-                    <span>{cfg.icon}</span>
-                    <span>{cfg.label}</span>
-                  </span>
+                  {(pedido.status === 'recebido' || pedido.status === 'em preparo') && (
+                    <CronometroChegada criadoEm={pedido.criado_em} status={pedido.status} />
+                  )}
                 </div>
 
-                {/* Linha do tempo visual do status */}
-                <StepperProgresso status={pedido.status} />
-
-                {/* Tempo estimado / progresso */}
-                <TempoEspera
-                  criadoEm={pedido.criado_em}
-                  tempoEstimado={pedido.tempo_estimado_min || 15}
-                  status={pedido.status}
-                />
-
+                {/* Alerta de Contestação Ativa */}
                 {pedido.motivo_contestacao && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs text-amber-800 my-2">
-                    <span className="font-bold">Contestação em análise:</span> {pedido.motivo_contestacao}
+                  <div className="bg-amber-100/90 border border-amber-300 rounded-xl p-2.5 mb-2.5 flex items-center justify-between text-xs text-amber-900">
+                    <div>
+                      <span className="font-bold">⚠️ Contestação do Cliente:</span> {pedido.motivo_contestacao}
+                    </div>
+                    <button
+                      onClick={() => abrirTratamentoContestacao(pedido)}
+                      className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-2.5 py-1 rounded-lg transition-all ml-2 flex-shrink-0"
+                    >
+                      Editar Pedido
+                    </button>
                   </div>
                 )}
 
-                {/* Itens do Pedido */}
-                <div className="space-y-1 my-3 pt-2 border-t border-gray-100">
+                {/* Itens */}
+                <div className="space-y-0.5 mb-2">
                   {pedido.itens.map((item, idx) => (
                     <div key={idx} className="flex justify-between text-sm">
                       <span className="text-gray-700">{item.quantidade}x {item.nome}</span>
-                      <span className="text-gray-500 font-medium">
-                        {formatPreco(item.subtotal || item.quantidade * item.preco_unitario)}
-                      </span>
+                      <span className="text-gray-500">{formatPreco(item.subtotal || item.quantidade * item.preco_unitario)}</span>
                     </div>
                   ))}
                 </div>
 
-                <div className="flex justify-between pt-2 border-t border-gray-100 items-center">
-                  <span className="font-semibold text-gray-900 text-sm">Total do Pedido</span>
-                  <span className="font-bold text-primary text-base">{formatPreco(pedido.valor_total)}</span>
-                </div>
-
-                {/* Ações */}
-                <div className="flex gap-2 mt-3">
-                  {podeCancelar(pedido) && (
-                    <button
-                      onClick={() => handleCancelar(pedido.numero_pedido)}
-                      disabled={cancelando === pedido.numero_pedido}
-                      className="btn-danger text-xs flex-1 min-h-[44px]"
-                    >
-                      {cancelando === pedido.numero_pedido ? 'Cancelando...' : '✕ Cancelar Pedido'}
-                    </button>
-                  )}
-                  {pedido.status === 'entregue' && !pedido.pago && !pedido.motivo_contestacao && (
-                    <button
-                      onClick={() => setShowContestar(pedido.numero_pedido)}
-                      className="btn-warning text-xs flex-1 min-h-[44px]"
-                    >
-                      ⚠️ Contestar valor / item
-                    </button>
-                  )}
+                <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                  <span className="font-bold text-gray-900">{formatPreco(pedido.valor_total)}</span>
+                  <div className="flex gap-2">
+                    {pedido.status !== 'cancelado' && pedido.status !== 'entregue' && !pedido.pago && (
+                      <button
+                        onClick={() => handleAtualizarStatus(pedido.numero_pedido, 'cancelado')}
+                        disabled={updating === pedido.numero_pedido}
+                        className="text-xs text-red-500 hover:text-red-700 font-medium"
+                      >
+                        Cancelar
+                      </button>
+                    )}
+                    {renderBotaoAcao(pedido)}
+                  </div>
                 </div>
               </div>
             );
@@ -396,174 +377,98 @@ export default function AcompanhamentoPage() {
         </div>
       )}
 
-      {/* Modal de Contestação */}
-      {showContestar && (
+      {/* Modal para Tratar Contestação com Edição de Quantidades (Item 2) */}
+      {modalContestacao && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-xl">
-            <h3 className="text-lg font-bold text-gray-900 mb-2">Contestar Pedido #{showContestar}</h3>
-            <p className="text-xs text-gray-500 mb-4">
-              Informe o que veio errado ou se algum item não foi entregue. A equipe da barraca irá verificar no painel.
-            </p>
-            <textarea
-              value={motivoContestacao}
-              onChange={(e) => setMotivoContestacao(e.target.value)}
-              placeholder="Ex: Não recebemos a porção de batata..."
-              className="input-field min-h-[100px] mb-4 text-sm"
-            />
-            <div className="flex gap-3">
-              <button
-                onClick={() => { setShowContestar(null); setMotivoContestacao(''); }}
-                className="btn-secondary flex-1 text-sm"
-              >
-                Voltar
-              </button>
-              <button
-                onClick={handleContestar}
-                disabled={contestando || !motivoContestacao.trim()}
-                className="btn-primary flex-1 text-sm"
-              >
-                {contestando ? 'Enviando...' : 'Enviar Contestação'}
-              </button>
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b mb-3">
+              <h3 className="text-lg font-bold text-gray-900">
+                Ajustar Pedido #{modalContestacao.numero_pedido}
+              </h3>
+              <button onClick={() => setModalContestacao(null)} className="text-gray-400 hover:text-gray-700 text-xl font-bold">×</button>
             </div>
-          </div>
-        </div>
-      )}
 
-      {/* Botão Pedir a Conta */}
-      {pedidos.some(p => p.status === 'entregue' && !p.pago) && (
-        <div className="fixed bottom-[64px] left-0 right-0 z-30 bg-white border-t border-gray-200 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
-          <div className="max-w-lg mx-auto px-4 py-3">
-            <button
-              onClick={abrirModalConta}
-              className="btn-primary w-full min-h-[56px] text-base font-bold shadow-md"
-            >
-              💳 Pedir a Conta (Divisão / Pagamento)
-            </button>
-          </div>
-        </div>
-      )}
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-4 text-xs text-amber-900">
+              <p className="font-bold mb-0.5">Motivo relatado por {modalContestacao.cliente}:</p>
+              <p className="italic">"{modalContestacao.motivo_contestacao}"</p>
+            </div>
 
-      {/* Modal da Conta */}
-      {showConta && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl max-h-[90vh] overflow-y-auto">
-            {contaSucesso ? (
-              <div className="text-center py-4">
-                <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <span className="text-3xl">✅</span>
-                </div>
-                <h3 className="text-xl font-bold text-gray-900 mb-1">Pagamento Registrado!</h3>
-                <p className="text-sm text-gray-600 mb-4">
-                  O garçom está a caminho com a maquininha ({contaSucesso.metodo_pagamento}).
-                </p>
-                <div className="bg-gray-50 rounded-2xl p-4 text-left space-y-1.5 text-sm mb-6 border">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Subtotal pago:</span>
-                    <span>{formatPreco(contaSucesso.subtotal)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Taxa de serviço (10%):</span>
-                    <span>{formatPreco(contaSucesso.valor_taxa_servico)}</span>
-                  </div>
-                  <div className="flex justify-between border-t pt-1 font-bold text-primary text-base">
-                    <span>Total:</span>
-                    <span>{formatPreco(contaSucesso.total)}</span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => { setShowConta(false); setContaSucesso(null); }}
-                  className="btn-primary w-full"
-                >
-                  Fechar
-                </button>
-              </div>
-            ) : (
-              <div>
-                <div className="flex items-center justify-between pb-3 border-b mb-3">
-                  <h3 className="text-lg font-bold text-gray-900">Pedir a Conta / Divisão</h3>
-                  <button onClick={() => setShowConta(false)} className="text-gray-400 hover:text-gray-700 text-xl font-bold">×</button>
-                </div>
+            <p className="text-xs font-bold text-gray-700 mb-2">
+              Altere a quantidade de cada item (ou deixe 0 para retirar):
+            </p>
 
-                <p className="text-xs text-gray-500 mb-3">
-                  Selecione os itens que você deseja pagar agora. Os demais continuarão em aberto para seus amigos:
-                </p>
+            <div className="space-y-2 mb-6">
+              {modalContestacao.itens.map(it => {
+                const qtdAtual = quantidadesEditadas[it.id] !== undefined ? quantidadesEditadas[it.id] : it.quantidade;
+                const subtotalItem = Math.round(qtdAtual * it.preco_unitario * 100) / 100;
 
-                <div className="space-y-2 mb-4 max-h-48 overflow-y-auto pr-1">
-                  {itensElegiveis.map(it => {
-                    const marcado = !!itensSelecionadosParaPagar[it.id];
-                    return (
-                      <div
-                        key={it.id}
-                        onClick={() => toggleItemPagar(it.id)}
-                        className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${
-                          marcado ? 'border-primary bg-secondary-bg/60' : 'border-gray-200 bg-gray-50 opacity-60'
-                        }`}
+                return (
+                  <div key={it.id} className="flex items-center justify-between p-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm">
+                    <div>
+                      <span className={`font-semibold ${qtdAtual === 0 ? 'line-through text-red-500' : 'text-gray-900'}`}>
+                        {it.nome}
+                      </span>
+                      <span className="text-xs text-gray-500 block">
+                        Unitário: {formatPreco(it.preco_unitario)} • Subtotal: {formatPreco(subtotalItem)}
+                      </span>
+                    </div>
+
+                    {/* Controles de quantidade editável */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => alterarQtdItemContestado(it.id, -1)}
+                        className="w-8 h-8 rounded-lg bg-gray-200 hover:bg-gray-300 font-bold text-sm flex items-center justify-center"
                       >
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={marcado}
-                            onChange={() => {}}
-                            className="w-4 h-4 text-primary rounded"
-                          />
-                          <div>
-                            <p className="text-sm font-semibold text-gray-800 leading-tight">{it.quantidade}x {it.nome}</p>
-                            <p className="text-[11px] text-gray-400">Pedido #{it.numero_pedido}</p>
-                          </div>
-                        </div>
-                        <span className="text-sm font-bold text-gray-900">{formatPreco(it.subtotal || it.quantidade * it.preco_unitario)}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="bg-gray-50 p-3 rounded-2xl border space-y-1 text-sm mb-4">
-                  <div className="flex justify-between text-gray-600">
-                    <span>Subtotal selecionado:</span>
-                    <span>{formatPreco(subtotalMarcados)}</span>
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min="0"
+                        value={qtdAtual}
+                        onChange={(e) => {
+                          const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                          setQuantidadesEditadas(prev => ({ ...prev, [it.id]: val }));
+                        }}
+                        className="w-12 h-8 text-center border rounded-lg font-bold text-sm bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => alterarQtdItemContestado(it.id, 1)}
+                        className="w-8 h-8 rounded-lg bg-primary text-white font-bold text-sm flex items-center justify-center hover:bg-primary-dark"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-gray-600">
-                    <span>Taxa de serviço (10% fixa):</span>
-                    <span>{formatPreco(taxaServico)}</span>
-                  </div>
-                  <div className="flex justify-between border-t pt-1 font-bold text-base text-gray-900">
-                    <span>Total a Pagar:</span>
-                    <span className="text-primary">{formatPreco(totalComTaxa)}</span>
-                  </div>
-                </div>
+                );
+              })}
+            </div>
 
-                <label className="block text-xs font-bold text-gray-700 mb-2">Forma de Pagamento (Maquininha):</label>
-                <div className="grid grid-cols-3 gap-2 mb-5">
-                  {[
-                    { id: 'credito', label: 'Crédito', icon: '💳' },
-                    { id: 'debito', label: 'Débito', icon: '💳' },
-                    { id: 'pix', label: 'Pix', icon: '📱' },
-                  ].map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setMetodoPagamento(m.id)}
-                      className={`p-2 rounded-xl text-xs font-semibold border flex flex-col items-center gap-1 transition-all ${
-                        metodoPagamento === m.id
-                          ? 'border-primary bg-secondary-bg text-primary font-bold shadow-sm'
-                          : 'border-gray-200 text-gray-600'
-                      }`}
-                    >
-                      <span className="text-base">{m.icon}</span>
-                      <span>{m.label}</span>
-                    </button>
-                  ))}
-                </div>
-
+            <div className="space-y-2">
+              <button
+                onClick={salvarAlteracoesContestacao}
+                disabled={resolvendoContestacao}
+                className="btn-primary w-full text-sm font-semibold"
+              >
+                {resolvendoContestacao ? 'Salvando...' : 'Confirmar Ajuste no Pedido'}
+              </button>
+              <div className="flex gap-2">
                 <button
-                  onClick={handlePagarContaCliente}
-                  disabled={processandoConta || itensMarcados.length === 0}
-                  className="btn-primary w-full min-h-[50px] text-base"
+                  onClick={handleDescartarContestacao}
+                  disabled={resolvendoContestacao}
+                  className="btn-secondary flex-1 text-xs"
                 >
-                  {processandoConta ? 'Chamando atendente...' : 'Chamar Garçom com Maquininha'}
+                  Manter Como Está (Fechar)
+                </button>
+                <button
+                  onClick={() => setModalContestacao(null)}
+                  className="bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-xl px-4 py-2 text-xs font-semibold"
+                >
+                  Voltar
                 </button>
               </div>
-            )}
+            </div>
           </div>
         </div>
       )}
