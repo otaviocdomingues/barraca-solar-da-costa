@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgBatata" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#F59E0B;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#D97706;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#B45309;stop-opacity:1" />
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-opacity="0.3"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" rx="16" fill="url(#bgBatata)"/>
+  <circle cx="200" cy="120" r="70" fill="white" opacity="0.15"/>
+  <g filter="url(#shadow)">
+    <!-- Cone de Batata Frita Estilizado -->
+    <path d="M150 170 L170 230 Q200 240 230 230 L250 170 Z" fill="#DC2626"/>
+    <path d="M148 168 L252 168 L248 178 L152 178 Z" fill="#EF4444"/>
+    <circle cx="200" cy="200" r="14" fill="#FDE047"/>
+    <text x="200" y="205" text-anchor="middle" font-size="12" font-family="Arial" font-weight="bold" fill="#B91C1C">☀️</text>
+    <!-- Palitos de batata crocante -->
+    <rect x="160" y="80" width="14" height="95" rx="4" fill="#FDE047" transform="rotate(-15 167 127)"/>
+    <rect x="178" y="70" width="14" height="105" rx="4" fill="#FACC15" transform="rotate(-5 185 122)"/>
+    <rect x="196" y="65" width="15" height="110" rx="4" fill="#FEF08A" transform="rotate(2 203 120)"/>
+    <rect x="214" y="72" width="14" height="100" rx="4" fill="#FACC15" transform="rotate(12 221 122)"/>
+    <rect x="228" y="85" width="13" height="90" rx="4" fill="#FDE047" transform="rotate(20 234 130)"/>
+  </g>
+  <text x="200" y="268" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="20" font-weight="700" fill="white">Batata Solar</text>
+</svg>

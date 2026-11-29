@@ -1,0 +1,11 @@
+node_modules
+client/node_modules
+server/node_modules
+client/dist
+.env
+*.log
+.DS_Store
+Thumbs.db
+*.exe
+keep-tunnel.js
+codigo-fonte-projeto-final.zip

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgCamarao" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#EA580C;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#C2410C;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#9A3412;stop-opacity:1" />
+    </linearGradient>
+    <filter id="glow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-opacity="0.3"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" rx="16" fill="url(#bgCamarao)"/>
+  <circle cx="200" cy="120" r="75" fill="white" opacity="0.12"/>
+  <g filter="url(#glow)">
+    <!-- Prato de barro/porcelana -->
+    <ellipse cx="200" cy="150" rx="95" ry="50" fill="#FEF3C7"/>
+    <ellipse cx="200" cy="148" rx="85" ry="42" fill="#FDE68A"/>
+    <!-- Alho e cheiro verde dourados -->
+    <circle cx="170" cy="145" r="4" fill="#65A30D"/>
+    <circle cx="225" cy="140" r="4" fill="#65A30D"/>
+    <circle cx="200" cy="160" r="3" fill="#16A34A"/>
+    <circle cx="185" cy="135" r="5" fill="#FEF08A"/>
+    <circle cx="215" cy="152" r="5" fill="#FEF08A"/>
+    <!-- Camarões dourados -->
+    <text x="180" y="145" font-size="52" text-anchor="middle">🦐</text>
+    <text x="220" y="155" font-size="46" text-anchor="middle" transform="scale(-1, 1) translate(-440, 0)">🦐</text>
+    <!-- Rodela de limão -->
+    <circle cx="150" cy="160" r="14" fill="#FACC15"/>
+    <circle cx="150" cy="160" r="11" fill="#FEF08A"/>
+    <path d="M150 149 L150 171 M139 160 L161 160" stroke="#CA8A04" stroke-width="1.5"/>
+  </g>
+  <text x="200" y="268" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="20" font-weight="700" fill="white">Camarão Alho e Óleo</text>
+</svg>

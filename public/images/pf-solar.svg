@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgPFSolar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#B45309;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#92400E;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#78350F;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" rx="16" fill="url(#bgPFSolar)"/>
+  <circle cx="200" cy="125" r="75" fill="white" opacity="0.12"/>
+  <!-- Prato clássico PF de porcelana branca -->
+  <g>
+    <ellipse cx="200" cy="140" rx="95" ry="55" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="3"/>
+    <ellipse cx="200" cy="138" rx="80" ry="44" fill="#FFFFFF"/>
+    <!-- Bife grelhado suculento com marcas de grelha -->
+    <path d="M150 135 Q175 120 195 135 Q205 155 180 160 Q145 160 150 135 Z" fill="#713F12"/>
+    <line x1="160" y1="130" x2="185" y2="155" stroke="#451A03" stroke-width="2.5"/>
+    <line x1="172" y1="126" x2="195" y2="150" stroke="#451A03" stroke-width="2.5"/>
+    <!-- Porção de arroz branquinho soltinho -->
+    <ellipse cx="225" cy="125" rx="25" ry="16" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+    <!-- Feijão carioca -->
+    <ellipse cx="220" cy="152" rx="22" ry="14" fill="#A16207"/>
+    <circle cx="215" cy="150" r="3" fill="#78350F"/>
+    <circle cx="224" cy="153" r="3" fill="#78350F"/>
+    <!-- Batatas fritas crocantes no prato -->
+    <rect x="180" y="112" width="6" height="22" rx="2" fill="#FACC15" transform="rotate(35 183 123)"/>
+    <rect x="188" y="114" width="6" height="20" rx="2" fill="#FDE047" transform="rotate(45 191 124)"/>
+    <!-- Salada verde com rodela de tomate -->
+    <circle cx="160" cy="116" r="10" fill="#22C55E"/>
+    <circle cx="150" cy="118" r="7" fill="#EF4444"/>
+  </g>
+  <text x="200" y="268" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="20" font-weight="700" fill="white">PF Solar</text>
+</svg>

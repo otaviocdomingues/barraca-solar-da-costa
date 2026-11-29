@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgLimao" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#16A34A;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#15803D;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#166534;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="copoGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#ECFCCB;stop-opacity:0.9" />
+      <stop offset="50%" style="stop-color:#F7FEE7;stop-opacity:0.95" />
+      <stop offset="100%" style="stop-color:#D9F99D;stop-opacity:0.85" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" rx="16" fill="url(#bgLimao)"/>
+  <circle cx="200" cy="125" r="75" fill="white" opacity="0.12"/>
+  <!-- Copo de limonada suíça cremosa -->
+  <path d="M165 75 L175 195 Q200 205 225 195 L235 75 Z" fill="url(#copoGrad)" stroke="white" stroke-width="2"/>
+  <!-- Gelo no copo -->
+  <rect x="180" y="95" width="22" height="22" rx="4" fill="white" opacity="0.6"/>
+  <rect x="202" y="125" width="20" height="20" rx="4" fill="white" opacity="0.5"/>
+  <rect x="182" y="140" width="18" height="18" rx="4" fill="white" opacity="0.5"/>
+  <!-- Canudo -->
+  <line x1="220" y1="50" x2="185" y2="175" stroke="#F43F5E" stroke-width="6" stroke-linecap="round"/>
+  <!-- Rodela de limão na borda -->
+  <circle cx="165" cy="75" r="22" fill="#84CC16" stroke="#4D7C0F" stroke-width="3"/>
+  <circle cx="165" cy="75" r="16" fill="#BEF264"/>
+  <circle cx="165" cy="75" r="3" fill="#ECFCCB"/>
+  <!-- Gotas de condensação -->
+  <circle cx="218" cy="110" r="2" fill="white" opacity="0.8"/>
+  <circle cx="222" cy="160" r="2.5" fill="white" opacity="0.8"/>
+  <circle cx="178" cy="170" r="2" fill="white" opacity="0.8"/>
+  <text x="200" y="268" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="20" font-weight="700" fill="white">Limonada da Casa</text>
+</svg>
