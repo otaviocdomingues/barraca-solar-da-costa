@@ -15,23 +15,42 @@ const ABAS = [
   { key: 'cancelado', label: 'Cancelados', filterFn: (p) => p.status === 'cancelado' },
 ];
 
+function parseDataUniversal(dataStr) {
+  if (!dataStr) return new Date();
+  if (typeof dataStr === 'string') {
+    const s = dataStr.trim().replace(' ', 'T');
+    // Se não tiver indicador de timezone (Z ou +/-HH:MM), trata como UTC (padrão de servidores como Render/Linux)
+    if (!s.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(s)) {
+      const utcDate = new Date(s + 'Z');
+      if (!isNaN(utcDate.getTime())) return utcDate;
+    }
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return d;
+  }
+  return new Date();
+}
+
 function CronometroChegada({ criadoEm, status }) {
   const [tempo, setTempo] = useState('00:00');
 
   useEffect(() => {
     if (!criadoEm) return;
-    const start = new Date(criadoEm.replace(' ', 'T'));
+    const start = parseDataUniversal(criadoEm);
 
     const updateTempo = () => {
       const now = new Date();
-      const diff = Math.max(0, Math.floor((now - start) / 1000));
+      let diff = Math.floor((now.getTime() - start.getTime()) / 1000);
+      
+      // Se a diferença for negativa (por desvio de relógio), ajusta para zero
+      if (diff < 0) diff = 0;
+
       const min = Math.floor(diff / 60).toString().padStart(2, '0');
       const sec = (diff % 60).toString().padStart(2, '0');
       setTempo(`${min}:${sec}`);
     };
 
     updateTempo();
-    if (status === 'recebido' || status === 'em preparo') {
+    if (status === 'recebido' || status === 'em preparo' || status === 'pronto') {
       const interval = setInterval(updateTempo, 1000);
       return () => clearInterval(interval);
     }
