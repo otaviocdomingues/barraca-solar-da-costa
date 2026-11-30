@@ -212,6 +212,34 @@ export default function AcompanhamentoPage() {
     }
     setProcessandoConta(true);
     try {
+      // encontra o pedido que será pago para preservar seus itens
+      const pedidoPago = pedidos.find(p => p.status === 'entregue' && !p.pago && p.itens.some(it => itensMarcados.some(sel => sel.id === it.id)));
+      const res = await fecharConta({
+        id_posto: posto.id_posto,
+        taxa_servico: 10,
+        metodo_pagamento: metodoPagamento,
+        itens_ids: itensMarcados.map(it => it.id)
+      });
+      setContaSucesso(res);
+      // mantém os itens originais e marca como pago
+      setPedidos(prev => prev.map(p =>
+        p.numero_pedido === res.numero_pedido
+          ? { ...p, ...res, pago: true, itens: p.itens }
+          : p
+      ));
+      carregarPedidos();
+    } catch (err) {
+      alert(err.data?.mensagem || 'Erro ao processar conta.');
+    } finally {
+      setProcessandoConta(false);
+    }
+  };
+    if (itensMarcados.length === 0) {
+      alert('Selecione ao menos um item para pagar.');
+      return;
+    }
+    setProcessandoConta(true);
+    try {
       const res = await fecharConta({
         id_posto: posto.id_posto,
         taxa_servico: 10,
