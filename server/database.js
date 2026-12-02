@@ -107,6 +107,10 @@ function inicializarBanco() {
     db.exec('ALTER TABLE pedidos ADD COLUMN motivo_contestacao TEXT;');
   } catch (e) {}
 
+  try {
+    db.exec('ALTER TABLE pedidos ADD COLUMN metodo_pagamento TEXT;');
+  } catch (e) {}
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS pedido_itens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,10 +120,15 @@ function inicializarBanco() {
       quantidade INTEGER NOT NULL,
       preco_unitario REAL NOT NULL,
       subtotal REAL NOT NULL,
+      pago INTEGER DEFAULT 0,
       FOREIGN KEY (numero_pedido) REFERENCES pedidos(numero_pedido),
       FOREIGN KEY (id_item) REFERENCES cardapio_itens(id_item)
     );
   `);
+
+  try {
+    db.exec('ALTER TABLE pedido_itens ADD COLUMN pago INTEGER DEFAULT 0;');
+  } catch (e) {}
 
   // Seed dos Postos (20 cadeiras 1-20 e 10 guarda-sois 21-30)
   const countPostos = db.prepare('SELECT COUNT(*) AS total FROM postos').get();
