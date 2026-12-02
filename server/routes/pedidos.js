@@ -32,7 +32,7 @@ function buscarPedidoCompleto(numeroPedido) {
   if (!pedido) return null;
 
   const itens = db.prepare(`
-    SELECT id, id_item, nome_item, quantidade, preco_unitario, subtotal
+    SELECT id, id_item, nome_item, quantidade, preco_unitario, subtotal, COALESCE(pago, 0) AS pago
     FROM pedido_itens
     WHERE numero_pedido = ?
   `).all(numeroPedido);
@@ -345,7 +345,7 @@ router.get('/pedidos', (req, res) => {
 
     const resultado = pedidos.map((pedido) => {
       const itens = db.prepare(`
-        SELECT id, id_item, nome_item, quantidade, preco_unitario, subtotal
+        SELECT id, id_item, nome_item, quantidade, preco_unitario, subtotal, COALESCE(pago, 0) AS pago
         FROM pedido_itens
         WHERE numero_pedido = ?
       `).all(pedido.numero_pedido);
@@ -357,6 +357,7 @@ router.get('/pedidos', (req, res) => {
         cliente: pedido.nome_cliente,
         status: pedido.status,
         pago: pedido.pago === 1,
+        metodo_pagamento: pedido.metodo_pagamento || null,
         valor_total: pedido.valor_total,
         tempo_estimado_min: pedido.tempo_estimado_min,
         horario: extrairHorario(pedido.criado_em),
@@ -369,7 +370,8 @@ router.get('/pedidos', (req, res) => {
           nome: item.nome_item,
           quantidade: item.quantidade,
           preco_unitario: item.preco_unitario,
-          subtotal: item.subtotal
+          subtotal: item.subtotal,
+          pago: item.pago === 1
         }))
       };
     });
@@ -510,26 +512,37 @@ router.post('/pedidos/fechar-conta', (req, res) => {
     const fechar = db.transaction(() => {
       if (Array.isArray(itens_ids) && itens_ids.length > 0) {
         const placeholders = itens_ids.map(() => '?').join(',');
-        const itens = db.prepare(`SELECT * FROM pedido_itens WHERE id IN (${placeholders})`).all(...itens_ids);
-        totalItens = itens.reduce((sum, it) => sum + it.subtotal, 0);
+        const itens = db.prepare(
+          `SELECT * FROM pedido_itens WHERE id IN (${placeholders}) AND COALESCE(pago, 0) = 0`
+        ).all(...itens_ids);
+        totalItens = Math.round(itens.reduce((sum, it) => sum + it.subtotal, 0) * 100) / 100;
 
+        const pedidosAfetados = new Set();
         itens.forEach(it => {
-          db.prepare('DELETE FROM pedido_itens WHERE id = ?').run(it.id);
-          const restantes = db.prepare('SELECT subtotal FROM pedido_itens WHERE numero_pedido = ?').all(it.numero_pedido);
-          if (restantes.length === 0) {
-            db.prepare('UPDATE pedidos SET valor_total = 0, pago = 1 WHERE numero_pedido = ?').run(it.numero_pedido);
-          } else {
-            const novoValor = Math.round(restantes.reduce((s, r) => s + r.subtotal, 0) * 100) / 100;
-            db.prepare('UPDATE pedidos SET valor_total = ? WHERE numero_pedido = ?').run(novoValor, it.numero_pedido);
+          db.prepare('UPDATE pedido_itens SET pago = 1 WHERE id = ?').run(it.id);
+          pedidosAfetados.add(it.numero_pedido);
+        });
+
+        pedidosAfetados.forEach(numeroPedido => {
+          const restantes = db.prepare(
+            'SELECT COUNT(*) AS total FROM pedido_itens WHERE numero_pedido = ? AND COALESCE(pago, 0) = 0'
+          ).get(numeroPedido);
+          if (!restantes || restantes.total === 0) {
+            db.prepare('UPDATE pedidos SET pago = 1, metodo_pagamento = ? WHERE numero_pedido = ?')
+              .run(metodo_pagamento, numeroPedido);
           }
         });
       } else if (Array.isArray(pedidos_ids) && pedidos_ids.length > 0) {
         const placeholders = pedidos_ids.map(() => '?').join(',');
-        const pedidos = db.prepare(`SELECT * FROM pedidos WHERE numero_pedido IN (${placeholders}) AND id_posto = ?`).all(...pedidos_ids, id_posto);
-        totalItens = pedidos.reduce((sum, p) => sum + p.valor_total, 0);
+        const pedidos = db.prepare(
+          `SELECT * FROM pedidos WHERE numero_pedido IN (${placeholders}) AND id_posto = ? AND pago = 0`
+        ).all(...pedidos_ids, id_posto);
+        totalItens = Math.round(pedidos.reduce((sum, p) => sum + p.valor_total, 0) * 100) / 100;
 
         pedidos.forEach(p => {
-          db.prepare('UPDATE pedidos SET pago = 1 WHERE numero_pedido = ?').run(p.numero_pedido);
+          db.prepare('UPDATE pedido_itens SET pago = 1 WHERE numero_pedido = ?').run(p.numero_pedido);
+          db.prepare('UPDATE pedidos SET pago = 1, metodo_pagamento = ? WHERE numero_pedido = ?')
+            .run(metodo_pagamento, p.numero_pedido);
         });
       }
 
