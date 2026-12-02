@@ -37,7 +37,9 @@ export default function FechamentoContaPage() {
       listaPedidos.forEach(p => {
         if (p.status === 'entregue' && !p.pago) {
           p.itens.forEach(it => {
-            itensIniciais[it.id] = true;
+            if (!it.pago) {
+              itensIniciais[it.id] = true;
+            }
           });
         }
       });
@@ -90,7 +92,9 @@ export default function FechamentoContaPage() {
   const itensElegiveis = [];
   pedidosEntreguesNaoPagos.forEach(p => {
     p.itens.forEach(it => {
-      itensElegiveis.push({ ...it, numero_pedido: p.numero_pedido, cliente: p.cliente });
+      if (!it.pago) {
+        itensElegiveis.push({ ...it, numero_pedido: p.numero_pedido, cliente: p.cliente });
+      }
     });
   });
 
