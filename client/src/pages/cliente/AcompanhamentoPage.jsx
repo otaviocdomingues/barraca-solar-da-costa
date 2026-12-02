@@ -176,7 +176,9 @@ export default function AcompanhamentoPage() {
     pedidos.forEach(p => {
       if (p.status === 'entregue' && !p.pago) {
         p.itens.forEach(it => {
-          todosItens[it.id] = true;
+          if (!it.pago) {
+            todosItens[it.id] = true;
+          }
         });
       }
     });
@@ -195,7 +197,9 @@ export default function AcompanhamentoPage() {
   pedidos.forEach(p => {
     if (p.status === 'entregue' && !p.pago) {
       p.itens.forEach(it => {
-        itensElegiveis.push({ ...it, numero_pedido: p.numero_pedido });
+        if (!it.pago) {
+          itensElegiveis.push({ ...it, numero_pedido: p.numero_pedido });
+        }
       });
     }
   });
@@ -212,8 +216,6 @@ export default function AcompanhamentoPage() {
     }
     setProcessandoConta(true);
     try {
-      // encontra o pedido que será pago para preservar seus itens
-      const pedidoPago = pedidos.find(p => p.status === 'entregue' && !p.pago && p.itens.some(it => itensMarcados.some(sel => sel.id === it.id)));
       const res = await fecharConta({
         id_posto: posto.id_posto,
         taxa_servico: 10,
@@ -221,36 +223,6 @@ export default function AcompanhamentoPage() {
         itens_ids: itensMarcados.map(it => it.id)
       });
       setContaSucesso(res);
-      // mantém os itens originais e marca como pago
-      setPedidos(prev => prev.map(p =>
-        p.numero_pedido === res.numero_pedido
-          ? { ...p, ...res, pago: true, itens: p.itens }
-          : p
-      ));
-      carregarPedidos();
-    } catch (err) {
-      alert(err.data?.mensagem || 'Erro ao processar conta.');
-    } finally {
-      setProcessandoConta(false);
-    }
-  };
-    if (itensMarcados.length === 0) {
-      alert('Selecione ao menos um item para pagar.');
-      return;
-    }
-    setProcessandoConta(true);
-    try {
-      const res = await fecharConta({
-        id_posto: posto.id_posto,
-        taxa_servico: 10,
-        metodo_pagamento: metodoPagamento,
-        itens_ids: itensMarcados.map(it => it.id)
-      });
-      setContaSucesso(res);
-      // manter dados completos do pedido pago
-      setPedidos(prev => prev.map(p =>
-        p.numero_pedido === res.numero_pedido ? { ...p, ...res, pago: true } : p
-      ));
       carregarPedidos();
     } catch (err) {
       alert(err.data?.mensagem || 'Erro ao processar conta.');
@@ -403,8 +375,15 @@ export default function AcompanhamentoPage() {
                 {/* Itens do Pedido */}
                 <div className="space-y-1 my-3 pt-2 border-t border-gray-100">
                   {pedido.itens.map((item, idx) => (
-                    <div key={idx} className="flex justify-between text-sm">
-                      <span className="text-gray-700">{item.quantidade}x {item.nome}</span>
+                    <div key={idx} className="flex justify-between text-sm items-center">
+                      <span className="text-gray-700 flex items-center gap-1.5">
+                        <span>{item.quantidade}x {item.nome}</span>
+                        {item.pago && (
+                          <span className="text-[10px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded font-semibold">
+                            ✓ pago
+                          </span>
+                        )}
+                      </span>
                       <span className="text-gray-500 font-medium">
                         {formatPreco(item.subtotal || item.quantidade * item.preco_unitario)}
                       </span>
